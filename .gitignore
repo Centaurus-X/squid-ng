@@ -1,35 +1,31 @@
-# Build artifacts
-/build/
-/install/
-/.pytest_cache/
-__pycache__/
-*.py[cod]
-
-# Runtime state
-/var/
-/logs/
-/*.log
-
-# Local deployment files
+# Runtime and local environment
 .env
-*.local.env
-/mitm-ca.crt
-/mitm-ca.key
+.env.*
+!.env.example
+*.log
+
+# Generated certificates and secrets
 /squid-ng-mitm-ca.crt
+/mitm-ca.key
 *.pem
 *.csr
 *.srl
-
-# Editor/OS
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
 *.p12
 *.pfx
 *.key
-*.log
-/dist/
-/backup/
-/_backup/
-/squid-ng-*.zip
+
+# Python/cache artifacts
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+
+# Local release/archive artifacts
+*.zip
+dist/
+backup/
+_backup/
+
+# Temporary migration scripts
+apply_squid_ng_english_patch.sh
+cleanup_squid_ng_github_v013.ps1

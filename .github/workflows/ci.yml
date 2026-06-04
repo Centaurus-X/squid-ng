@@ -20,7 +20,7 @@ jobs:
   static-tests:
     name: static repository checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
 
     steps:
       - name: Checkout repository
@@ -51,10 +51,12 @@ jobs:
           cp release/config/squid-ng.env.example .env
           docker compose -f compose.yml config >/tmp/squid-ng-compose.yml
 
-      - name: Verify critical files keep line breaks
+      - name: Verify critical files keep real line breaks
         run: |
           test "$(wc -l < .github/workflows/ci.yml)" -ge 30
           test "$(wc -l < README.md)" -ge 80
+          test "$(wc -l < CONTRIBUTING.md)" -ge 40
+          test "$(wc -l < SECURITY.md)" -ge 40
           test "$(wc -l < compose.yml)" -ge 40
           test "$(wc -l < release/docker/Dockerfile)" -ge 20
           test "$(wc -l < release/scripts/build-squid-ng.sh)" -ge 40

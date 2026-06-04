@@ -26,30 +26,23 @@ Describe the relevant IP addresses, interfaces and routing path.
 
 ```text
 Client -> Proxy1 / Decryptor -> IDS/IPS -> Proxy2 / Encryptor -> Origin
-```
 
-## Steps to reproduce
-
-1.
-2.
-3.
-
-## Expected behavior
+Steps to reproduce
+Expected behavior
 
 What should happen?
 
-## Actual behavior
+Actual behavior
 
 What happened instead?
 
-## Logs
+Logs
 
-Paste only relevant excerpts. Do not include private keys, CA private keys, credentials, tokens or confidential traffic captures.
+Paste only relevant excerpts.
 
-```text
+Do not include private keys, CA private keys, credentials, tokens or confidential traffic captures.
+
 paste logs here
-```
-
-## Additional context
+Additional context
 
 Add screenshots, packet-flow notes or test URLs when helpful.
