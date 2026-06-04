@@ -31,12 +31,12 @@ def test_license_matches_squid_copying() -> None:
 def test_readme_documents_verdict_and_timeout_model() -> None:
     readme = read_text(PROJECT_ROOT / "README.md")
 
-    assert "Das IDS/IPS ist der einzige Verdict-Punkt" in readme
-    assert "Timeout" in readme
-    assert "keine REST/gRPC/ICAP-Verdict-API" in readme
+    assert "The IDS/IPS is the only verdict and blocking point" in readme
+    assert "timeout" in readme
+    assert "does not decide whether a payload is malicious" in readme
     assert "MITM" in readme
-    assert "Docker-Deployment" in readme
-    assert "Limitationen" in readme
+    assert "Docker" in readme
+    assert "Limitations" in readme
 
 
 def test_docker_runtime_release_files_exist() -> None:
