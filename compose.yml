@@ -1,0 +1,92 @@
+services:
+  decryptor:
+    image: ${SQUIDNG_IMAGE:-squid-ng:local}
+    build:
+      context: .
+      dockerfile: release/docker/Dockerfile
+    container_name: squid-ng-decryptor
+    hostname: squid-ng-decryptor
+    cap_add:
+      - NET_ADMIN
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      SQUIDNG_ROLE: decryptor
+      SQUIDNG_DECRYPTOR_IP: ${SQUIDNG_P1_IP:-192.168.0.236}
+      SQUIDNG_DECRYPTOR_PORT: ${SQUIDNG_P1_PORT:-3128}
+      SQUIDNG_ENCRYPTOR_IP: ${SQUIDNG_P2_IP:-192.168.1.236}
+      SQUIDNG_ENCRYPTOR_PORT: ${SQUIDNG_P2_PORT:-18081}
+      SQUIDNG_CLIENT_NETS: ${SQUIDNG_CLIENT_NETS:-192.168.0.0/24}
+      SQUIDNG_DECRYPTOR_GATEWAY: ${SQUIDNG_P1_GATEWAY:-192.168.0.12}
+      SQUIDNG_TRANSIT_SUBNET: ${SQUIDNG_TRANSIT_SUBNET:-192.168.1.0/24}
+      SQUIDNG_APPLY_ROUTES: ${SQUIDNG_APPLY_ROUTES:-1}
+      SQUIDNG_CREATE_CA: ${SQUIDNG_CREATE_CA:-1}
+      SQUIDNG_CA_DAYS: ${SQUIDNG_CA_DAYS:-3650}
+      SQUIDNG_SSL_DB_SIZE: ${SQUIDNG_SSL_DB_SIZE:-64MB}
+      SQUIDNG_READ_TIMEOUT: ${SQUIDNG_READ_TIMEOUT:-60}
+      SQUIDNG_REQUEST_TIMEOUT: ${SQUIDNG_REQUEST_TIMEOUT:-30}
+      SQUIDNG_CONNECT_TIMEOUT: ${SQUIDNG_CONNECT_TIMEOUT:-15}
+      SQUIDNG_PERSISTENT_REQUEST_TIMEOUT: ${SQUIDNG_PERSISTENT_REQUEST_TIMEOUT:-10}
+      SQUIDNG_SHUTDOWN_LIFETIME: ${SQUIDNG_SHUTDOWN_LIFETIME:-3}
+      SQUIDNG_PRINT_CONFIG: ${SQUIDNG_PRINT_CONFIG:-0}
+    volumes:
+      - squidng-ca:/etc/squid-ng/ca
+      - squidng-decryptor-var:/var/lib/squid-ng/decryptor
+      - squidng-decryptor-log:/var/log/squid-ng/decryptor
+    networks:
+      squidng_lan0:
+        ipv4_address: ${SQUIDNG_P1_IP:-192.168.0.236}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/squid-ng/sbin/squid -k check -f /etc/squid-ng/decryptor/squid.conf >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  encryptor:
+    image: ${SQUIDNG_IMAGE:-squid-ng:local}
+    build:
+      context: .
+      dockerfile: release/docker/Dockerfile
+    container_name: squid-ng-encryptor
+    hostname: squid-ng-encryptor
+    cap_add:
+      - NET_ADMIN
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      SQUIDNG_ROLE: encryptor
+      SQUIDNG_DECRYPTOR_IP: ${SQUIDNG_P1_IP:-192.168.0.236}
+      SQUIDNG_ENCRYPTOR_IP: ${SQUIDNG_P2_IP:-192.168.1.236}
+      SQUIDNG_ENCRYPTOR_PORT: ${SQUIDNG_P2_PORT:-18081}
+      SQUIDNG_ENCRYPTOR_GATEWAY: ${SQUIDNG_P2_GATEWAY:-192.168.1.12}
+      SQUIDNG_APPLY_ROUTES: ${SQUIDNG_APPLY_ROUTES:-1}
+      SQUIDNG_READ_TIMEOUT: ${SQUIDNG_READ_TIMEOUT:-60}
+      SQUIDNG_REQUEST_TIMEOUT: ${SQUIDNG_REQUEST_TIMEOUT:-30}
+      SQUIDNG_CONNECT_TIMEOUT: ${SQUIDNG_CONNECT_TIMEOUT:-15}
+      SQUIDNG_PERSISTENT_REQUEST_TIMEOUT: ${SQUIDNG_PERSISTENT_REQUEST_TIMEOUT:-10}
+      SQUIDNG_SHUTDOWN_LIFETIME: ${SQUIDNG_SHUTDOWN_LIFETIME:-3}
+      SQUIDNG_PRINT_CONFIG: ${SQUIDNG_PRINT_CONFIG:-0}
+    volumes:
+      - squidng-encryptor-var:/var/lib/squid-ng/encryptor
+      - squidng-encryptor-log:/var/log/squid-ng/encryptor
+    networks:
+      squidng_lan1:
+        ipv4_address: ${SQUIDNG_P2_IP:-192.168.1.236}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/squid-ng/sbin/squid -k check -f /etc/squid-ng/encryptor/squid.conf >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  squidng_lan0:
+    external: true
+    name: ${SQUIDNG_P1_NETWORK:-squidng_lan0}
+  squidng_lan1:
+    external: true
+    name: ${SQUIDNG_P2_NETWORK:-squidng_lan1}
+
+volumes:
+  squidng-ca:
+  squidng-decryptor-var:
+  squidng-decryptor-log:
+  squidng-encryptor-var:
+  squidng-encryptor-log:

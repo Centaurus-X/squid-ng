@@ -1,0 +1,4 @@
+alert http any any -> any any (msg:"SQUID-NG cleartext HTTP host observed"; http.host; content:"example"; nocase; sid:9901001; rev:1;)
+alert http any any -> any any (msg:"SQUID-NG cleartext URI observed"; http.uri; content:"/"; sid:9901002; rev:1;)
+alert http any any -> any any (msg:"SQUID-NG cleartext browser request body observed"; http_client_body; content:"squid-ng"; nocase; sid:9901003; rev:1;)
+alert http any any -> any any (msg:"SQUID-NG EICAR response body observed"; file_data; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; sid:9901004; rev:1;)

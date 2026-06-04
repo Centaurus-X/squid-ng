@@ -1,0 +1,50 @@
+{
+  "project": "squid-ng",
+  "prototype_language": "python",
+  "architecture": {
+    "roles": [
+      "squid-ng-decrypt",
+      "squid-ng-encrypt"
+    ],
+    "internal_protocol": "HTTP/1.1 cleartext TCP",
+    "internal_request_target": "absolute-form",
+    "upstream_request_target": "origin-form",
+    "verdict_protocol_allowed": false,
+    "ids_api_allowed": false
+  },
+  "allowed_protocols_mvp": [
+    "HTTPS with HTTP/1.1",
+    "HTTP/1.1 cleartext internal"
+  ],
+  "forbidden_protocols_mvp": [
+    "HTTP/2",
+    "HTTP/3",
+    "QUIC",
+    "WebSocket",
+    "internal CONNECT",
+    "ICAP",
+    "eCAP",
+    "REST verdict",
+    "gRPC verdict"
+  ],
+  "python_constraints": {
+    "oop_core_logic": false,
+    "decorators": false,
+    "dataclass": false,
+    "lambda": false,
+    "fastapi": false,
+    "prefer_asyncio": true,
+    "prefer_functools_partial_for_callbacks": true
+  },
+  "security_reject_conditions": [
+    "content_length_and_transfer_encoding",
+    "different_duplicate_content_length",
+    "obs_fold",
+    "nullbytes_in_headers",
+    "host_mismatch_absolute_uri",
+    "internal_connect",
+    "upgrade_websocket",
+    "invalid_request_line",
+    "invalid_absolute_uri"
+  ]
+}

@@ -1,0 +1,280 @@
+diff -ruN squid-6.14-clean/squid-6.14/src/FwdState.cc squid-6.14/src/FwdState.cc
+--- squid-6.14-clean/squid-6.14/src/FwdState.cc	2026-06-04 03:30:19.923087995 +0000
++++ squid-6.14/src/FwdState.cc	2026-06-04 03:30:17.460178340 +0000
+@@ -52,6 +52,7 @@
+ #include "ResolvedPeers.h"
+ #include "security/BlindPeerConnector.h"
+ #include "SquidConfig.h"
++#include "squidng/Transit.h"
+ #include "ssl/PeekingPeerConnector.h"
+ #include "Store.h"
+ #include "StoreClient.h"
+@@ -886,7 +887,8 @@
+         // Assume that it is only possible for the client-first from the
+         // bumping modes to try connect to a remote server. The bumped
+         // requests with other modes are using pinned connections or fails.
+-        const bool clientFirstBump = request->flags.sslBumped;
++        const bool squidNgTransit = SquidNg::IsTransitPeer(peer);
++        const bool clientFirstBump = request->flags.sslBumped && !squidNgTransit;
+         // We need a CONNECT tunnel to send encrypted traffic through a proxy,
+         // but we do not support TLS inside TLS, so we exclude HTTPS proxies.
+         const bool originWantsEncryptedTraffic =
+@@ -894,6 +896,7 @@
+             request->flags.sslPeek ||
+             clientFirstBump;
+         if (originWantsEncryptedTraffic && // the "encrypted traffic" part
++                !squidNgTransit && // squid-ng sends bumped HTTP cleartext to its transit peer
+                 !peer->options.originserver && // the "through a proxy" part
+                 !peer->secure.encryptTransport) // the "exclude HTTPS proxies" part
+             return advanceDestination("establish tunnel through proxy", answer.conn, [this,&answer] {
+@@ -969,13 +972,14 @@
+     assert(!request->flags.pinned);
+ 
+     const auto p = conn->getPeer();
++    const bool squidNgTransit = SquidNg::IsTransitPeer(p);
+     const bool peerWantsTls = p && p->secure.encryptTransport;
+     // userWillTlsToPeerForUs assumes CONNECT == HTTPS
+     const bool userWillTlsToPeerForUs = p && p->options.originserver &&
+                                         request->method == Http::METHOD_CONNECT;
+     const bool needTlsToPeer = peerWantsTls && !userWillTlsToPeerForUs;
+-    const bool clientFirstBump = request->flags.sslBumped; // client-first (already) bumped connection
+-    const bool needsBump = request->flags.sslPeek || clientFirstBump;
++    const bool clientFirstBump = request->flags.sslBumped && !squidNgTransit; // client-first (already) bumped connection
++    const bool needsBump = !squidNgTransit && (request->flags.sslPeek || clientFirstBump);
+ 
+     // 'GET https://...' requests. If a peer is used the request is forwarded
+     // as is
+diff -ruN squid-6.14-clean/squid-6.14/src/Makefile.am squid-6.14/src/Makefile.am
+--- squid-6.14-clean/squid-6.14/src/Makefile.am	2026-06-04 03:30:19.925915673 +0000
++++ squid-6.14/src/Makefile.am	2026-06-04 03:30:17.555362388 +0000
+@@ -395,6 +395,8 @@
+ 	hier_code.h \
+ 	http.cc \
+ 	http.h \
++	squidng/Transit.cc \
++	squidng/Transit.h \
+ 	icp_opcode.h \
+ 	icp_v2.cc \
+ 	icp_v3.cc \
+diff -ruN squid-6.14-clean/squid-6.14/src/anyp/Uri.cc squid-6.14/src/anyp/Uri.cc
+--- squid-6.14-clean/squid-6.14/src/anyp/Uri.cc	2026-06-04 03:30:19.925330440 +0000
++++ squid-6.14/src/anyp/Uri.cc	2026-06-04 03:30:17.603529897 +0000
+@@ -69,6 +69,26 @@
+     return pathValid;
+ }
+ 
++/// Characters which are valid within a URI query section
++static const CharacterSet &
++QueryChars()
++{
++    /*
++     * RFC 3986 section 3.4
++     *
++     *   query = *( pchar / "/" / "?" )
++     *
++     * Squid currently stores path and query in path_. Encoding both with
++     * PathChars() corrupts origin-form requests by turning the delimiter into
++     * %3F. Keep the first '?' as a delimiter and encode only query data with
++     * query-safe characters.
++     */
++    static const auto queryValid = CharacterSet("query", "/?:@-._~%!$&'()*+,;=") +
++                                   CharacterSet::ALPHA +
++                                   CharacterSet::DIGIT;
++    return queryValid;
++}
++
+ /**
+  * Governed by RFC 3986 section 2.1
+  */
+@@ -775,8 +795,15 @@
+ AnyP::Uri::absolutePath() const
+ {
+     if (absolutePath_.isEmpty()) {
+-        // TODO: Encode each URI subcomponent in path_ as needed.
+-        absolutePath_ = Encode(path(), PathChars());
++        // TODO: Split path_ and query during parsing instead of reconstructing here.
++        const auto queryDelimiter = path().find('?');
++        if (queryDelimiter == SBuf::npos) {
++            absolutePath_ = Encode(path(), PathChars());
++        } else {
++            absolutePath_ = Encode(path().substr(0, queryDelimiter), PathChars());
++            absolutePath_.append("?", 1);
++            absolutePath_.append(Encode(path().substr(queryDelimiter + 1), QueryChars()));
++        }
+     }
+ 
+     return absolutePath_;
+diff -ruN squid-6.14-clean/squid-6.14/src/http.cc squid-6.14/src/http.cc
+--- squid-6.14-clean/squid-6.14/src/http.cc	2026-06-04 03:30:19.924587805 +0000
++++ squid-6.14/src/http.cc	2026-06-04 03:30:17.507331743 +0000
+@@ -56,6 +56,7 @@
+ #include "rfc1738.h"
+ #include "SquidConfig.h"
+ #include "SquidMath.h"
++#include "squidng/Transit.h"
+ #include "StatCounters.h"
+ #include "Store.h"
+ #include "StrList.h"
+@@ -87,9 +88,10 @@
+     if (fwd->serverConnection() != nullptr)
+         _peer = cbdataReference(fwd->serverConnection()->getPeer());         /* might be NULL */
+ 
++    const bool squidNgTransit = SquidNg::IsTransitPeer(_peer);
+     flags.peering =  _peer;
+-    flags.tunneling = (_peer && request->flags.sslBumped);
+-    flags.toOrigin = (!_peer || _peer->options.originserver || request->flags.sslBumped);
++    flags.tunneling = (_peer && request->flags.sslBumped && !squidNgTransit);
++    flags.toOrigin = (!_peer || _peer->options.originserver || (request->flags.sslBumped && !squidNgTransit));
+ 
+     if (_peer) {
+         /*
+@@ -2375,7 +2377,8 @@
+      */
+     const AnyP::ProtocolVersion httpver = Http::ProtocolVersion();
+     const auto peer = cbdataReferenceValid(_peer) ? _peer : nullptr;
+-    const SBuf url(flags.toOrigin ? request->url.originForm() : request->effectiveRequestUri());
++    const bool squidNgTransit = SquidNg::IsTransitPeer(peer);
++    const SBuf url((flags.toOrigin && !squidNgTransit) ? request->url.originForm() : request->effectiveRequestUri());
+     mb->appendf(SQUIDSBUFPH " " SQUIDSBUFPH " %s/%d.%d\r\n",
+                 SQUIDSBUFPRINT(request->method.image()),
+                 SQUIDSBUFPRINT(url),
+@@ -2386,6 +2389,9 @@
+         HttpHeader hdr(hoRequest);
+         forwardUpgrade(hdr); // before httpBuildRequestHeader() for CONNECTION
+         httpBuildRequestHeader(request.getRaw(), entry, fwd->al, &hdr, peer, flags);
++        if (squidNgTransit)
++            SquidNg::ApplyTransitRequestHeaderPolicy(hdr);
++
+         if (request->flags.pinned && request->flags.connectionAuth)
+             request->flags.authSent = true;
+         else if (hdr.has(Http::HdrType::AUTHORIZATION))
+@@ -2411,6 +2417,7 @@
+ HttpStateData::sendRequest()
+ {
+     MemBuf mb;
++    const bool squidNgTransit = SquidNg::IsTransitPeer(_peer);
+ 
+     debugs(11, 5, serverConnection << ", request " << request << ", this " << this << ".");
+ 
+@@ -2426,6 +2433,16 @@
+     commSetConnTimeout(serverConnection, Config.Timeout.lifetime, timeoutCall);
+     maybeReadVirginBody();
+ 
++    if (squidNgTransit && request->header.has(Http::HdrType::UPGRADE)) {
++        debugs(11, 1, "squid-ng transit rejects Upgrade/WebSocket request");
++        return false;
++    }
++
++    if (squidNgTransit && request->body_pipe != nullptr && request->content_length < 0) {
++        debugs(11, 1, "squid-ng transit rejects request body without known Content-Length");
++        return false;
++    }
++
+     if (request->body_pipe != nullptr) {
+         if (!startRequestBodyFlow()) // register to receive body data
+             return false;
+@@ -2464,6 +2481,9 @@
+              (double) _peer->stats.n_keepalives_sent > 0.50)
+         flags.keepalive = true;
+ 
++    if (squidNgTransit)
++        flags.keepalive = false;
++
+     if (_peer && !flags.tunneling) {
+         /*The old code here was
+           if (neighborType(_peer, request->url) == PEER_SIBLING && ...
+diff -ruN squid-6.14-clean/squid-6.14/src/squidng/Transit.cc squid-6.14/src/squidng/Transit.cc
+--- squid-6.14-clean/squid-6.14/src/squidng/Transit.cc	1970-01-01 00:00:00.000000000 +0000
++++ squid-6.14/src/squidng/Transit.cc	2026-06-04 03:30:17.652295312 +0000
+@@ -0,0 +1,58 @@
++/*
++ * squid-ng Transit-Modul
++ *
++ * Der interne Datenpfad zwischen decryptor und encryptor ist HTTP/1.1
++ * cleartext ueber TCP. Diese Datei kapselt die Squid-Fork-spezifischen
++ * Regeln fuer den dedizierten Transit-cache_peer.
++ */
++
++#include "squid.h"
++#include "CachePeer.h"
++#include "HttpHeader.h"
++#include "squidng/Transit.h"
++
++#include <cstring>
++
++const char *SquidNg::TransitPeerName = "squid-ng-encrypt";
++
++bool
++SquidNg::IsTransitPeer(const CachePeer *peer)
++{
++    if (!peer)
++        return false;
++
++    if (!peer->name)
++        return false;
++
++    return std::strcmp(peer->name, TransitPeerName) == 0;
++}
++
++void
++SquidNg::ApplyTransitRequestHeaderPolicy(HttpHeader &header)
++{
++    /*
++     * Fuer IDS/IPS-Sichtbarkeit soll der Zielserver nach Moeglichkeit
++     * unkomprimierte Bodies liefern. Erzwingen koennen wir das nur als
++     * Request-Praeferenz; unerwartete komprimierte Responses bleiben ein
++     * separater Dekompressions-Meilenstein.
++     */
++    header.delById(Http::HdrType::ACCEPT_ENCODING);
++    header.putStr(Http::HdrType::ACCEPT_ENCODING, "identity");
++
++    /*
++     * Der erste Fork-Schnitt bleibt absichtlich nicht-persistent. Damit
++     * entspricht der Transit der Python-Referenzimplementierung und vermeidet
++     * Pipelining-/Pooling-Mehrdeutigkeiten im IDS-Pfad.
++     */
++    header.delById(Http::HdrType::CONNECTION);
++    header.putStr(Http::HdrType::CONNECTION, "close");
++
++    /*
++     * Upgrade/WebSocket ist im MVP verboten. Transfer-Encoding wird hier
++     * bewusst nicht per Header-only-Policy entfernt. Squids HTTP-Pfad darf
++     * Transfer-Encoding nur dann in Content-Length umsetzen, wenn der Body
++     * tatsaechlich dechunked wurde. Unbekannte Body-Laengen werden im
++     * Send-Pfad fail-closed behandelt.
++     */
++    header.delById(Http::HdrType::UPGRADE);
++}
+diff -ruN squid-6.14-clean/squid-6.14/src/squidng/Transit.h squid-6.14/src/squidng/Transit.h
+--- squid-6.14-clean/squid-6.14/src/squidng/Transit.h	1970-01-01 00:00:00.000000000 +0000
++++ squid-6.14/src/squidng/Transit.h	2026-06-04 03:30:17.701977583 +0000
+@@ -0,0 +1,29 @@
++/*
++ * squid-ng Transit-Modul
++ *
++ * Diese Schnittstelle ist bewusst klein: Squid bleibt fuer die normale
++ * Proxy-Logik verantwortlich, waehrend squid-ng nur den dedizierten
++ * Klartext-Transit-Peer markiert und dessen Header-Vertrag erzwingt.
++ */
++
++#ifndef SQUID_SRC_SQUIDNG_TRANSIT_H
++#define SQUID_SRC_SQUIDNG_TRANSIT_H
++
++class CachePeer;
++class HttpHeader;
++
++namespace SquidNg
++{
++
++/// Name des internen cache_peer, der auf squid-ng-encrypt zeigt.
++extern const char *TransitPeerName;
++
++/// Prueft, ob ein ausgewaehlter Squid-peer der squid-ng-Klartext-Transit ist.
++bool IsTransitPeer(const CachePeer *peer);
++
++/// Erzwingt die Header-Grenzen fuer den HTTP/1.1-Klartext-Transit.
++void ApplyTransitRequestHeaderPolicy(HttpHeader &header);
++
++} // namespace SquidNg
++
++#endif /* SQUID_SRC_SQUIDNG_TRANSIT_H */

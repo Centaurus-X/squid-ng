@@ -1,0 +1,9 @@
+flowchart LR
+    C[Browser / Clients] -->|HTTPS via explicit proxy<br/>192.168.0.236:3128| P1[squid-ng-decryptor<br/>Proxy1 / MITM]
+    P1 -->|HTTP/1.1 cleartext<br/>absolute-form| IPS[pfSense / OPNsense<br/>Snort / Suricata Inline IPS]
+    IPS -->|PASS or DROP| P2[squid-ng-encryptor<br/>Proxy2 / Re-Encrypt<br/>192.168.1.236:18081]
+    P2 -->|TLS/HTTPS origin-form| WWW[(Internet / Origin)]
+    WWW --> P2
+    P2 --> IPS
+    IPS --> P1
+    P1 --> C

@@ -1,0 +1,9 @@
+# Beispiel fuer spaetere Bypass-/Splice-Policy.
+# Diese Datei wird von der aktuellen Squid-Fork-Konfiguration noch nicht
+# automatisch ausgewertet. Sie dokumentiert die produktive Policy-Liste, die
+# vor einem echten Rollout festgelegt werden sollte.
+
+.bank.example
+.health.example
+accounts.example.com
+password-manager.example

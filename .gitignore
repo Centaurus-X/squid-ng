@@ -1,0 +1,35 @@
+# Build artifacts
+/build/
+/install/
+/.pytest_cache/
+__pycache__/
+*.py[cod]
+
+# Runtime state
+/var/
+/logs/
+/*.log
+
+# Local deployment files
+.env
+*.local.env
+/mitm-ca.crt
+/mitm-ca.key
+/squid-ng-mitm-ca.crt
+*.pem
+*.csr
+*.srl
+
+# Editor/OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.p12
+*.pfx
+*.key
+*.log
+/dist/
+/backup/
+/_backup/
+/squid-ng-*.zip

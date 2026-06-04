@@ -1,0 +1,15 @@
+[Unit]
+Description=squid-ng decrypt role
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/opt/squid-ng/sbin/squid -z -f /etc/squid-ng/decryptor/squid.conf
+ExecStart=/opt/squid-ng/sbin/squid -N -f /etc/squid-ng/decryptor/squid.conf
+ExecReload=/opt/squid-ng/sbin/squid -k reconfigure -f /etc/squid-ng/decryptor/squid.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
